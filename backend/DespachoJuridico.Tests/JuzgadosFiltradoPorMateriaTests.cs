@@ -99,4 +99,86 @@ public class JuzgadosFiltradoPorMateriaTests
 
         Assert.Equal(4, resultado.Count);
     }
+
+    private static async Task<SedeCatalogo> SembrarHermosilloConMercantilAsync(AppDbContext context)
+    {
+        var sede = new SedeCatalogo { Nombre = "Hermosillo" };
+        context.SedesCatalogo.Add(sede);
+        await context.SaveChangesAsync();
+
+        context.JuzgadosCatalogo.AddRange(
+            new JuzgadoCatalogo { Nombre = "1ro Mercantil Hermosillo", SedeId = sede.Id, Materias = "Mercantil" },
+            new JuzgadoCatalogo { Nombre = "2do Mercantil Hermosillo", SedeId = sede.Id, Materias = "Mercantil" },
+            new JuzgadoCatalogo { Nombre = "1ro Oral Mercantil Hermosillo", SedeId = sede.Id, Materias = "Mercantil" },
+            new JuzgadoCatalogo { Nombre = "2do Oral Mercantil Hermosillo", SedeId = sede.Id, Materias = "Mercantil" },
+            new JuzgadoCatalogo { Nombre = "Juzgado Mixto Hermosillo", SedeId = sede.Id, EsMixto = true }
+        );
+        await context.SaveChangesAsync();
+        return sede;
+    }
+
+    // Causa real del falso negativo del expediente 571/2023 (reporte de Mario,
+    // 25 nov 2026): el combobox de Juzgado mostraba "1ro Mercantil Hermosillo"
+    // y "1ro Oral Mercantil Hermosillo" juntos aunque ya se hubiera elegido
+    // TipoJuicio="Oral Mercantil" -- el litigante capturó el que no
+    // correspondía, y JuzgadoCoincide (ScraperAcuerdosService.cs) nunca cruza
+    // "Oral" con "no Oral" a propósito, así que el acuerdo real nunca
+    // coincidió con nada guardado.
+    [Fact]
+    public async Task TipoJuicioOralMercantil_SoloRegresaJuzgadosOralMercantil()
+    {
+        using var context = CrearContextoEnMemoria(nameof(TipoJuicioOralMercantil_SoloRegresaJuzgadosOralMercantil));
+        var sede = await SembrarHermosilloConMercantilAsync(context);
+        var controller = new JuzgadosController(context);
+
+        var resultado = ValorDe(await controller.GetAll(sede.Id, "Mercantil", "Oral Mercantil"));
+
+        Assert.Equal(
+            new[] { "1ro Oral Mercantil Hermosillo", "2do Oral Mercantil Hermosillo", "Juzgado Mixto Hermosillo" },
+            resultado.Select(j => j.Nombre).OrderBy(n => n));
+    }
+
+    [Theory]
+    [InlineData("Ordinario Mercantil")]
+    [InlineData("Especial Mercantil")]
+    public async Task TipoJuicioMercantilTradicional_ExcluyeLosOralMercantil(string tipoJuicio)
+    {
+        using var context = CrearContextoEnMemoria(nameof(TipoJuicioMercantilTradicional_ExcluyeLosOralMercantil) + tipoJuicio);
+        var sede = await SembrarHermosilloConMercantilAsync(context);
+        var controller = new JuzgadosController(context);
+
+        var resultado = ValorDe(await controller.GetAll(sede.Id, "Mercantil", tipoJuicio));
+
+        Assert.Equal(
+            new[] { "1ro Mercantil Hermosillo", "2do Mercantil Hermosillo", "Juzgado Mixto Hermosillo" },
+            resultado.Select(j => j.Nombre).OrderBy(n => n));
+    }
+
+    [Fact]
+    public async Task SinTipoJuicioEnLaPeticion_NoAfinaPorOral_SoloFiltraPorMateria()
+    {
+        using var context = CrearContextoEnMemoria(nameof(SinTipoJuicioEnLaPeticion_NoAfinaPorOral_SoloFiltraPorMateria));
+        var sede = await SembrarHermosilloConMercantilAsync(context);
+        var controller = new JuzgadosController(context);
+
+        var resultado = ValorDe(await controller.GetAll(sede.Id, "Mercantil", tipoJuicio: null));
+
+        Assert.Equal(5, resultado.Count);
+    }
+
+    [Fact]
+    public async Task TipoJuicioFueraDeMercantil_NoAfectaElFiltroDeOtraMateria()
+    {
+        // "Hipotecario" es un TipoJuicio de Civil, no de Mercantil -- pasarlo
+        // junto con materia=Civil no debe activar el criterio por "Oral".
+        using var context = CrearContextoEnMemoria(nameof(TipoJuicioFueraDeMercantil_NoAfectaElFiltroDeOtraMateria));
+        var sede = await SembrarHermosilloAsync(context);
+        var controller = new JuzgadosController(context);
+
+        var resultado = ValorDe(await controller.GetAll(sede.Id, "Civil", "Hipotecario"));
+
+        Assert.Equal(
+            new[] { "1ro Civil Hermosillo", "Civil/Familiar Especializado Hermosillo" },
+            resultado.Select(j => j.Nombre).OrderBy(n => n));
+    }
 }

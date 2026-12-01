@@ -88,7 +88,7 @@ function EditarExpediente() {
       const sedeExistente = dataSedes.find(s => s.nombre === (expediente.sede ?? ''))
       if (sedeExistente) {
         try {
-          setJuzgados(await getJuzgados(sedeExistente.id, expediente.materia))
+          setJuzgados(await getJuzgados(sedeExistente.id, expediente.materia, expediente.tipoJuicio))
         } catch {
           setJuzgados([])
         }
@@ -118,7 +118,7 @@ function EditarExpediente() {
       return
     }
     try {
-      const data = await getJuzgados(sede.id, form.materia)
+      const data = await getJuzgados(sede.id, form.materia, form.tipoJuicio)
       setJuzgados(data)
       setForm(prev => (data.some(j => j.nombre === prev.juzgado) ? prev : { ...prev, juzgado: '' }))
     } catch {
@@ -127,20 +127,42 @@ function EditarExpediente() {
   }
 
   // DJ-82/DJ-122: cambiar Materia limpia Tipo de juicio si ya no aplica
-  // (DJ-82), y vuelve a filtrar Juzgado por Sede + Materia, limpiándolo si ya
-  // no calza -- mismo criterio "solo en cambios del usuario, no al cargar"
-  // que handleSedeChange.
+  // (DJ-82), y vuelve a filtrar Juzgado por Sede + Materia + el TipoJuicio que
+  // quede vigente, limpiándolo si ya no calza -- mismo criterio "solo en
+  // cambios del usuario, no al cargar" que handleSedeChange.
   async function handleMateriaChange(materia) {
     const opcionesValidas = tiposJuicioDisponibles(materia).map(t => t.valor)
-    setForm(prev => {
-      const tipoJuicioSigueValido = opcionesValidas.includes(prev.tipoJuicio)
-      return { ...prev, materia, tipoJuicio: tipoJuicioSigueValido ? prev.tipoJuicio : '' }
-    })
+    const tipoJuicioSigueValido = opcionesValidas.includes(form.tipoJuicio)
+    const tipoJuicioNuevo = tipoJuicioSigueValido ? form.tipoJuicio : ''
+    setForm(prev => ({ ...prev, materia, tipoJuicio: tipoJuicioNuevo }))
 
     const sede = sedes.find(s => s.nombre === form.sede)
     if (!sede) return
     try {
-      const data = await getJuzgados(sede.id, materia)
+      const data = await getJuzgados(sede.id, materia, tipoJuicioNuevo)
+      setJuzgados(data)
+      setForm(prev => (data.some(j => j.nombre === prev.juzgado) ? prev : { ...prev, juzgado: '' }))
+    } catch {
+      setJuzgados([])
+    }
+  }
+
+  // Dentro de Mercantil, Oral Mercantil tiene juzgado propio distinto del
+  // Mercantil tradicional (ver JuzgadosController.GetAll) -- al elegir
+  // TipoJuicio se vuelve a filtrar Juzgado con ese dato. Si el valor no
+  // cambió (reabrir el desplegable y volver a hacer clic en el mismo), no se
+  // toca nada: un expediente ya guardado con la combinación inconsistente
+  // (caso real: 571/2023) no debe perder su Juzgado solo por reabrir este
+  // campo -- igual que el resto del formulario, que nunca borra un dato
+  // histórico sin que el usuario lo cambie de verdad.
+  async function handleTipoJuicioChange(tipoJuicio) {
+    if (tipoJuicio === form.tipoJuicio) return
+    setForm(prev => ({ ...prev, tipoJuicio }))
+
+    const sede = sedes.find(s => s.nombre === form.sede)
+    if (!sede) return
+    try {
+      const data = await getJuzgados(sede.id, form.materia, tipoJuicio)
       setJuzgados(data)
       setForm(prev => (data.some(j => j.nombre === prev.juzgado) ? prev : { ...prev, juzgado: '' }))
     } catch {
@@ -319,6 +341,16 @@ function EditarExpediente() {
             </div>
 
             <div>
+              <label id="editar-exp-tipo-de-juicio-label" className={labelClass} style={{ fontFamily: "'DM Mono', monospace" }}>Tipo de juicio</label>
+              <Select
+                value={form.tipoJuicio}
+                onChange={handleTipoJuicioChange}
+                opciones={[SIN_SELECCION, ...tiposJuicioDisponibles(form.materia).map(t => ({ valor: t.valor, etiqueta: t.etiqueta }))]}
+                aria-labelledby="editar-exp-tipo-de-juicio-label"
+              />
+            </div>
+
+            <div>
               <ComboboxCatalogo
                 label="Juzgado"
                 value={form.juzgado}
@@ -342,16 +374,6 @@ function EditarExpediente() {
                 parteActoraParticular={form.parteActoraParticular}
                 onCambiarParteActoraParticular={valor => setForm(prev => ({ ...prev, parteActoraParticular: valor }))}
                 tipoJuicio={form.tipoJuicio}
-              />
-            </div>
-
-            <div>
-              <label id="editar-exp-tipo-de-juicio-label" className={labelClass} style={{ fontFamily: "'DM Mono', monospace" }}>Tipo de juicio</label>
-              <Select
-                value={form.tipoJuicio}
-                onChange={valor => setForm(prev => ({ ...prev, tipoJuicio: valor }))}
-                opciones={[SIN_SELECCION, ...tiposJuicioDisponibles(form.materia).map(t => ({ valor: t.valor, etiqueta: t.etiqueta }))]}
-                aria-labelledby="editar-exp-tipo-de-juicio-label"
               />
             </div>
 

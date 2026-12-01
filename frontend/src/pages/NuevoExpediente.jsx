@@ -74,14 +74,14 @@ function NuevoExpediente() {
     }
   }
 
-  async function cargarJuzgadosDeSede(nombreSede, materia) {
+  async function cargarJuzgadosDeSede(nombreSede, materia, tipoJuicio) {
     const sede = sedes.find(s => s.nombre === nombreSede)
     if (!sede) {
       setJuzgados([])
       return
     }
     try {
-      const data = await getJuzgados(sede.id, materia)
+      const data = await getJuzgados(sede.id, materia, tipoJuicio)
       setJuzgados(data)
       setForm(prev => {
         const sigueSiendoValido = data.some(j => j.nombre === prev.juzgado)
@@ -96,14 +96,15 @@ function NuevoExpediente() {
     cargarCatalogos()
   }, [])
 
-  // DJ-87/DJ-122: el catálogo de Juzgado depende de Sede + Materia -- se
-  // recarga cada vez que cualquiera de las dos cambia, y si el Juzgado ya
-  // elegido no sigue en la lista filtrada, se limpia (mismo criterio que
+  // DJ-87/DJ-122: el catálogo de Juzgado depende de Sede + Materia (y, dentro
+  // de Mercantil, de TipoJuicio -- Oral Mercantil vs. Ordinario/Especial
+  // Mercantil) -- se recarga cada vez que cualquiera cambia, y si el Juzgado
+  // ya elegido no sigue en la lista filtrada, se limpia (mismo criterio que
   // Materia -> TipoJuicio, DJ-82).
   useEffect(() => {
-    cargarJuzgadosDeSede(form.sede, form.materia)
+    cargarJuzgadosDeSede(form.sede, form.materia, form.tipoJuicio)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.sede, form.materia, sedes])
+  }, [form.sede, form.materia, form.tipoJuicio, sedes])
 
   function handleChange(e) {
     cambiarCampo(e.target.name, e.target.value)
@@ -280,6 +281,16 @@ function NuevoExpediente() {
             </div>
 
             <div>
+              <label id="nuevo-exp-tipo-de-juicio-label" className={labelClass} style={{ fontFamily: "'DM Mono', monospace" }}>Tipo de juicio</label>
+              <Select
+                value={form.tipoJuicio}
+                onChange={valor => cambiarCampo('tipoJuicio', valor)}
+                opciones={[SIN_SELECCION, ...tiposJuicioDisponibles(form.materia).map(t => ({ valor: t.valor, etiqueta: t.etiqueta }))]}
+                aria-labelledby="nuevo-exp-tipo-de-juicio-label"
+              />
+            </div>
+
+            <div>
               <ComboboxCatalogo
                 label="Juzgado"
                 value={form.juzgado}
@@ -304,16 +315,6 @@ function NuevoExpediente() {
                 onCambiarParteActoraParticular={valor => setForm(prev => ({ ...prev, parteActoraParticular: valor }))}
                 disabled={cargandoCatalogos}
                 tipoJuicio={form.tipoJuicio}
-              />
-            </div>
-
-            <div>
-              <label id="nuevo-exp-tipo-de-juicio-label" className={labelClass} style={{ fontFamily: "'DM Mono', monospace" }}>Tipo de juicio</label>
-              <Select
-                value={form.tipoJuicio}
-                onChange={valor => cambiarCampo('tipoJuicio', valor)}
-                opciones={[SIN_SELECCION, ...tiposJuicioDisponibles(form.materia).map(t => ({ valor: t.valor, etiqueta: t.etiqueta }))]}
-                aria-labelledby="nuevo-exp-tipo-de-juicio-label"
               />
             </div>
 
