@@ -3,6 +3,8 @@ using DespachoJuridico.API.DTOs;
 using DespachoJuridico.API.Models;
 using Microsoft.EntityFrameworkCore;
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 
@@ -401,6 +403,8 @@ public class ScraperAcuerdosService : BackgroundService
             bitacora.MotivoFallo = resultadoScrapeo.MotivoFallo;
             bitacora.Devueltos = resultadoScrapeo.Acuerdos.Count;
 
+            try
+            {
             foreach (var acuerdo in resultadoScrapeo.Acuerdos)
             {
                 AcuerdoScrapeado? nuevoAcuerdoActual = null;
@@ -628,10 +632,11 @@ public class ScraperAcuerdosService : BackgroundService
                     // /auditoria-preview, de uso diario) contaba como "nuevo" a todo acuerdo
                     // que coincidiera, sin importar si llevaba semanas ya guardado -- hallazgo
                     // real al intentar usar dryRun para medir publicación tardía de ADISON.
+                    var sintesisHash = ComputeSintesisHash(acuerdo.Sintesis);
                     var yaExiste = await context.AcuerdosScrapeados.AnyAsync(a =>
                         a.ExpedienteId == expediente.Id &&
                         a.FechaAcuerdo == acuerdo.FechaAcuerdo &&
-                        a.Sintesis == acuerdo.Sintesis);
+                        a.SintesisHash == sintesisHash);
 
                     if (yaExiste)
                     {
@@ -660,6 +665,7 @@ public class ScraperAcuerdosService : BackgroundService
                         NombreJuzgado = nombreJuzgado,
                         Partes = acuerdo.Partes,
                         Sintesis = acuerdo.Sintesis,
+                        SintesisHash = sintesisHash,
                         FechaAcuerdo = fecha,
                         NotificacionEnviada = false,
                         TipoAsunto = acuerdo.TipoAsunto,
@@ -718,6 +724,13 @@ public class ScraperAcuerdosService : BackgroundService
                     _logger.LogError(ex, "Error procesando acuerdo del expediente {Numero} en juzgado {Juzgado}",
                         acuerdo.NumeroExpediente, nombreJuzgado);
 
+                    // Si SaveChangesAsync fue lo que falló, la entidad que no se pudo
+                    // guardar se queda pegada en el change tracker de EF Core -- sin
+                    // esto, el siguiente SaveChangesAsync (otro acuerdo, otra bitácora)
+                    // la vuelve a incluir y vuelve a fallar en cascada (hallazgo real
+                    // del 3 dic 2026, ver comentario más abajo).
+                    context.ChangeTracker.Clear();
+
                     // DJ-139: si el acuerdo ya se había guardado (nuevoAcuerdoActual != null,
                     // ej. falló solo la notificación), su categoría de Guardado* YA se contó
                     // arriba -- no se vuelve a contar aquí como descarte, porque no se
@@ -747,6 +760,21 @@ public class ScraperAcuerdosService : BackgroundService
             resultado.Embudo.Add(AEmbudoResponse(bitacora));
             resultado.DescartesItemizados.AddRange(descartesItemizados.Select(ADescarteResponse));
             await GuardarBitacoraAsync(context, bitacora, descartesItemizados);
+            }
+            catch (Exception ex)
+            {
+                // Red de seguridad por juzgado: cualquier excepción que se escape del
+                // manejo por acuerdo de arriba (o de GuardarBitacoraAsync) nunca debe
+                // tirar el ciclo completo. Hallazgo real del 3 dic 2026: una síntesis
+                // de ADISON demasiado larga rompió el índice único de
+                // AcuerdosScrapeados al guardar, y el ciclo automático se detuvo en
+                // seco en el juzgado #39 de 84 cada hora durante más de 13 horas --
+                // ~46 juzgados (incluyendo Nogales, Agua Prieta, Guaymas, Navojoa, San
+                // Luis Río Colorado...) no se consultaron en absoluto. Con esto, un
+                // juzgado problemático se salta y el resto sigue normal.
+                _logger.LogError(ex, "Error inesperado procesando el juzgado {Juzgado} -- se salta este juzgado, el ciclo continúa", nombreJuzgado);
+                context.ChangeTracker.Clear();
+            }
 
             // Pausa entre juzgados para no sobrecargar el servidor
             await Task.Delay(TimeSpan.FromSeconds(2));
@@ -868,6 +896,7 @@ public class ScraperAcuerdosService : BackgroundService
         catch (Exception ex)
         {
             _logger.LogError(ex, "No se pudo escribir la bitácora de evaluación para el juzgado {Juzgado} -- el ciclo continúa normal", bitacora.NombreJuzgado);
+            context.ChangeTracker.Clear();
         }
     }
 
@@ -1421,6 +1450,16 @@ public class ScraperAcuerdosService : BackgroundService
         esSugerido
             ? $"Posible acuerdo del expediente (Exp. {numeroExpediente}) — confirma para notificar"
             : $"Nuevo acuerdo judicial — Exp. {numeroExpediente}";
+
+    // Huella de tamaño fijo para el índice único de AcuerdoScrapeado -- ver
+    // comentario en el modelo. MD5 en minúsculas para que coincida exactamente
+    // con el md5() nativo de Postgres usado en el backfill de la migración
+    // (mismas filas ya existentes, mismo formato, sin tener que re-leerlas).
+    internal static string ComputeSintesisHash(string sintesis)
+    {
+        var bytes = MD5.HashData(Encoding.UTF8.GetBytes(sintesis));
+        return Convert.ToHexStringLower(bytes);
+    }
 
     internal static string NormalizarNumero(string numero)
     {

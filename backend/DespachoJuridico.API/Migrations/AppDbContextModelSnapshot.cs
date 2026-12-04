@@ -88,12 +88,16 @@ namespace DespachoJuridico.API.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("SintesisHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<string>("TipoAsunto")
                         .HasColumnType("text");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ExpedienteId", "FechaAcuerdo", "Sintesis")
+                    b.HasIndex("ExpedienteId", "FechaAcuerdo", "SintesisHash")
                         .IsUnique();
 
                     b.HasIndex("Oculto", "Confianza", "FechaDetectado");

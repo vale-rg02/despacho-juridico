@@ -180,12 +180,14 @@ public class BitacoraEvaluacionScraperIntegracionTests
         await context.SaveChangesAsync();
 
         // El acuerdo ya está guardado desde antes -- mismo ExpedienteId, FechaAcuerdo y Sintesis
-        // que lo que "trae" la respuesta simulada de ADISON.
+        // (vía SintesisHash, el dedup ya no compara el texto completo -- ver comentario en
+        // AcuerdoScrapeado.cs) que lo que "trae" la respuesta simulada de ADISON.
         context.AcuerdosScrapeados.Add(new AcuerdoScrapeado
         {
             ExpedienteId = expediente.Id, NumeroExpediente = "401/2026", IdUnidad = IdUnidadDePrueba,
             NombreJuzgado = NombreJuzgadoDePrueba, Partes = "SE ADMITE DEMANDA.- JUAN PEREZ LOPEZ",
-            Sintesis = "Se admite.", FechaAcuerdo = new DateOnly(2026, 10, 1), Confianza = "Alta"
+            Sintesis = "Se admite.", SintesisHash = ScraperAcuerdosService.ComputeSintesisHash("Se admite."),
+            FechaAcuerdo = new DateOnly(2026, 10, 1), Confianza = "Alta"
         });
         await context.SaveChangesAsync();
 

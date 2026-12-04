@@ -9,6 +9,8 @@ public class AcuerdoScrapeado
     public string NombreJuzgado { get; set; } = string.Empty;
     public string Partes { get; set; } = string.Empty;
     public string Sintesis { get; set; } = string.Empty;
+    public string SintesisHash { get; set; } = string.Empty;
+
     public DateOnly FechaAcuerdo { get; set; }
     public DateTime FechaDetectado { get; set; } = DateTime.UtcNow;
     public bool NotificacionEnviada { get; set; } = false;

@@ -74,9 +74,12 @@ public class AppDbContext : DbContext
             .Property(n => n.Canal)
             .HasConversion<string>();
 
-        // Evita duplicados a nivel de BD si el cron y un trigger manual llegaran a solaparse
+        // Evita duplicados a nivel de BD si el cron y un trigger manual llegaran a solaparse.
+        // Sobre SintesisHash (huella MD5 de Sintesis), no sobre Sintesis directo --
+        // un índice btree sobre el texto completo revienta el INSERT cuando la
+        // síntesis de ADISON es inusualmente larga (ver comentario en el modelo).
         modelBuilder.Entity<AcuerdoScrapeado>()
-            .HasIndex(a => new { a.ExpedienteId, a.FechaAcuerdo, a.Sintesis })
+            .HasIndex(a => new { a.ExpedienteId, a.FechaAcuerdo, a.SintesisHash })
             .IsUnique();
 
         // DJ-106: sin esto, /no-vistos (polling cada 60s) y las colas del reporte
